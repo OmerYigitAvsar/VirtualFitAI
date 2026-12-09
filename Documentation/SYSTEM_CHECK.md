@@ -10,6 +10,7 @@
 | AMD sürücüsü | Radeon RX 7700 XT Windows sürücüsü `32.0.32029.2010`, Adrenalin `26.11.2`. |
 | Global Python ve pip | Microsoft Store kısayolu erişim hatası verdi. Kurulu yürütülebilir dosyadan Python `3.15.1`, pip `26.2.2` doğrulandı. |
 | Global PyTorch | `2.15.0+cu132`, torchvision `0.29.2+cu132`, CUDA `13.2`, HIP `None`, `torch.cuda.is_available()` sonucu `False`. |
+| FastAPI | Kararlı PyPI paketi `0.166.0` ve Uvicorn `0.56.0` iki proje ortamında kuruldu. Projenin başlangıç dizininde FastAPI master arşivi bulunmadı. |
 | İzole CPU ortamı | Python `3.12.10`, PyTorch `2.9.1+cpu`, torchvision `0.24.1+cpu`. Gerçek CPU matris çarpımı `[[2, 3], [6, 11]]`. |
 | İzole ROCm ortamı | Python `3.12.10`, PyTorch `2.15.0+rocm10.2.0`, torchvision `0.29.2+rocm10.2.0`, HIP `7.17.26434`, CUDA `None`. `gfx1101` RX 7700 XT üzerinde gerçek matris çarpımı geçti. |
 | ONNX Runtime | `CPUExecutionProvider` doğrulandı. DWPose modeli bu sağlayıcı ile çalışıyor. |

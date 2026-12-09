@@ -44,18 +44,21 @@ def main():
     parser = argparse.ArgumentParser(description="Çalışan sunucuda iki gerçek FASHN işi oluşturur.")
     parser.add_argument("--address", default="http://127.0.0.1:8000")
     parser.add_argument("--code")
+    parser.add_argument("--prefix", default="api")
     args = parser.parse_args()
+    if Path(args.prefix).name != args.prefix or args.prefix in {"", ".", ".."}:
+        parser.error("Geçerli bir dosya adı öneki belirtin.")
     official = Path("AI/fashn-vton-1.5/examples/data")
     catalog = Path("MobileApp/Assets/Resources/Catalog")
     Path("TestResults").mkdir(exist_ok=True)
     headers = {"Authorization": f"Bearer {args.code}"} if args.code else {}
     with httpx.Client(timeout=15, headers=headers) as client:
         assert client.get(args.address + "/health").raise_for_status().json()["status"] == "ok"
-        run(client, args.address, official / "garment.webp", official / "model.webp", "api-tops", "tops", "model")
+        run(client, args.address, official / "garment.webp", official / "model.webp", f"{args.prefix}-tops", "tops", "model")
         info = client.get(args.address + "/system-info").raise_for_status().json()
         assert info["model_status"] == "ready"
         print(f"Gerçek model hazır · {info['device']} · {info['torch']}", flush=True)
-        run(client, args.address, catalog / "oxford.jpg", official / "garment.webp", "api-tops-alternate", "tops", "flat-lay")
+        run(client, args.address, catalog / "oxford.jpg", official / "garment.webp", f"{args.prefix}-tops-alternate", "tops", "flat-lay")
 
 
 if __name__ == "__main__":

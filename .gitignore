@@ -33,5 +33,6 @@ __pycache__/
 /MobileApp/*.sln*
 /MobileApp/*.csproj
 /MobileApp/.gradle/
+/MobileApp/.utmp/
 /Documentation/SYSTEM_CHECK_LATEST.md
 !/MobileApp/Assets/**/*.meta
