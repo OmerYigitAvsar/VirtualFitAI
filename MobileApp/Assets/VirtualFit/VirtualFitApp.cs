@@ -7,13 +7,14 @@ namespace VirtualFit
 {
     public sealed partial class VirtualFitApp : MonoBehaviour
     {
-        static readonly string[] Categories = { "Tişört", "Gömlek", "Kazak", "Sweatshirt", "Ceket", "Pantolon", "Etek", "Elbise" };
+        static readonly string[] Categories = { "Tişört", "Gömlek", "Kazak", "Sweatshirt", "Ceket", "Pantolon", "Etek", "Elbise", "Şort", "Tulum" };
+        static readonly string[] GarmentTypes = { "tshirt", "shirt", "sweater", "sweatshirt", "jacket", "trousers", "skirt", "dress", "shorts", "jumpsuit" };
         static readonly string[] CatalogFiles = { "shirt", "oxford", "knit", "hoodie", "jacket", "denim", "skirt", "dress" };
         static readonly string[] CatalogNames = { "Lavanta tişört", "Ekru Oxford", "Mürdüm triko", "Lavanta kapüşonlu", "Siyah ceket", "İndigo denim", "Kum rengi etek", "Mürdüm elbise" };
-        Texture2D person, garment, result;
+        Texture2D person, garment, result, comparison;
         byte[] personBytes, garmentBytes, resultBytes;
         int category = -1;
-        bool garmentOnModel, choosingPerson, photoPending, busy, browsingHistory;
+        bool garmentOnModel, choosingPerson, takingPersonPhoto, photoPending, busy, browsingHistory;
         Text note;
         string activeJob;
         string deferredMessage;
@@ -31,7 +32,7 @@ namespace VirtualFit
             Page("VirtualFit AI");
             Photo(body, Resources.Load<Texture2D>("VirtualFitMark"), 116);
             Label(body, "VirtualFit AI", 39, Ink, true);
-            var startup = Label(body, "Yerel sunucu kontrol ediliyor…", 18, Muted);
+            var startup = Label(body, "Sunucu kontrol ediliyor…", 18, Muted);
             if (TryServer(out string address)) yield return CheckServer(address, SavedCode, startup, false);
             else startup.text = "Sunucu adresi ayarlardan eklenebilir.";
             yield return new WaitForSecondsRealtime(.45f);
@@ -63,7 +64,7 @@ namespace VirtualFit
         {
             Page("Kişi fotoğrafı", Home);
             Label(body, "Fotoğrafını seç", 34, Ink, true);
-            Label(body, "İyi aydınlatılmış bir yerde, yüzün kameraya dönük ve tüm vücudun kadrajdayken çek.", 18, Muted);
+            Label(body, "İyi aydınlatılmış bir yerde boydan çekil. Aynada telefonun gövdeni kapattığı fotoğraflardan kaçın.", 18, Muted);
             Photo(body, person, 312, "Boydan fotoğraf önizlemesi");
             var row = Rect("Fotoğraf kaynakları", body);
             Horizontal(row, 10, 0);
@@ -95,11 +96,13 @@ namespace VirtualFit
                 AddCategory(options, i + 1);
             }
             if (garment != null)
-                Button(body, garmentOnModel ? "Görsel türü · Model üzerinde" : "Görsel türü · Ürün fotoğrafı", () =>
-                {
-                    garmentOnModel = !garmentOnModel;
-                    GarmentPage();
-                }, 46, false);
+            {
+                Label(body, "Kıyafet görselinin türü", 23, Ink, true);
+                var types = Rect("Görsel türleri", body);
+                Horizontal(types, 10, 0);
+                Button(types, "Ürün fotoğrafı", () => { garmentOnModel = false; GarmentPage(); }, 46, !garmentOnModel);
+                Button(types, "Model üzerinde", () => { garmentOnModel = true; GarmentPage(); }, 46, garmentOnModel);
+            }
             SetNote();
             Button(body, "Yapay Zekâ ile Dene", BeginTryOn).interactable = person != null && garment != null && category >= 0;
             if (person == null) Button(body, "Kişi Fotoğrafı Seç", PersonPage, primary: false);
@@ -156,7 +159,7 @@ namespace VirtualFit
         {
             Page("Deneme sonucu", browsingHistory ? History : Home);
             Label(body, "Önce ve sonra", 32, Ink, true);
-            if (person != null && !browsingHistory) Compare();
+            if (comparison != null && !browsingHistory) Compare();
             else Photo(body, result, 398);
             Button(body, "Tam Ekran", FullScreen, 44, false);
             Button(body, "Fotoğrafı Kaydet", SaveGallery);
@@ -171,20 +174,16 @@ namespace VirtualFit
         void Compare()
         {
             var box = Box(body, 380, White);
-            var before = FitImage(box, person);
-            var clip = Rect("Sonuç maskesi", before.rectTransform);
-            clip.anchorMin = Vector2.zero;
-            clip.anchorMax = new Vector2(.5f, 1);
-            clip.offsetMin = clip.offsetMax = Vector2.zero;
-            clip.gameObject.AddComponent<RectMask2D>();
-            var after = Rect("Yapay zekâ sonucu", clip);
-            after.pivot = new Vector2(0, .5f);
-            Anchor(after, Vector2.zero, new Vector2(0, 1));
+            var before = FitImage(box, comparison);
+            var after = Rect("Yapay zekâ sonucu", before.rectTransform);
             var raw = after.gameObject.AddComponent<RawImage>();
             raw.texture = result;
             raw.raycastTarget = false;
-            Canvas.ForceUpdateCanvases();
-            after.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, before.rectTransform.rect.width);
+            void ShowFraction(float fraction)
+            {
+                Anchor(after, Vector2.zero, new Vector2(fraction, 1));
+                raw.uvRect = new UnityEngine.Rect(0, 0, fraction, 1);
+            }
 
             var row = Rect("Karşılaştırma etiketleri", body);
             Horizontal(row, 12, 0);
@@ -202,11 +201,8 @@ namespace VirtualFit
             slider.handleRect = handle;
             slider.targetGraphic = handle.GetComponent<Image>();
             slider.value = .5f;
-            slider.onValueChanged.AddListener(value =>
-            {
-                clip.anchorMax = new Vector2(value, 1);
-                after.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, before.rectTransform.rect.width);
-            });
+            ShowFraction(slider.value);
+            slider.onValueChanged.AddListener(ShowFraction);
         }
 
         void FullScreen()
@@ -214,38 +210,68 @@ namespace VirtualFit
             Page("Tam ekran", ResultPage);
             int height = Mathf.Max(360, Mathf.FloorToInt(480f * Screen.safeArea.height / Screen.width) - 170);
             var image = Photo(body, result, height);
-            if (person != null && !browsingHistory)
+            if (comparison != null && !browsingHistory)
                 Button(body, "Orijinal / Sonuç", () =>
                 {
-                    image.texture = image.texture == result ? person : result;
+                    image.texture = image.texture == result ? comparison : result;
                     image.GetComponent<AspectRatioFitter>().aspectRatio = (float)image.texture.width / image.texture.height;
                 }, 44, false);
         }
 
         void Settings() => Settings(Home);
 
-        void Settings(Action back)
+        void Settings(Action back) => Settings(back, TailscaleMode);
+
+        void Settings(Action back, bool tailscale)
         {
             Page("Ayarlar", back);
-            Label(body, "Yerel sunucu", 34, Ink, true);
-            Label(body, "Telefonu ve bilgisayarı aynı güvenilir ağa bağla. Yerel HTTP bağlantısını yalnızca kontrollü demoda kullan.", 18, Muted);
-            Label(body, "Bilgisayarın IP adresi", 17, Ink, true);
-            var host = Input(body, PlayerPrefs.GetString("host"), "Yerel IPv4 adresi");
+            Label(body, "Yapay zekâ modeli", 34, Ink, true);
+            var models = Rect("Model", body);
+            Horizontal(models, 10, 0);
+            void Choose(string value)
+            {
+                PlayerPrefs.SetString("model", value);
+                PlayerPrefs.Save();
+                Settings(back, tailscale);
+            }
+            Button(models, "FASHN", () => Choose("fashn"), 48, Model == "fashn");
+            Button(models, "FLUX", () => Choose("flux"), 48, Model == "flux");
+            Label(body, Model == "flux"
+                ? "Kumaş ve kıvrımlar daha gerçekçi. Kıyafetin boyu ve rengi biraz değişebilir."
+                : "Yüzü ve arka planı daha iyi korur. Bol kıyafetlerin yerine geçen kısa ceketlerde hata yapabilir.", 18, Muted);
+            Label(body, "Sunucu bağlantısı", 34, Ink, true);
+            var modes = Rect("Bağlantı türü", body);
+            Horizontal(modes, 10, 0);
+            Button(modes, "Yerel Ağ", () => Settings(back, false), 48, !tailscale);
+            Button(modes, "Tailscale", () => Settings(back, true), 48, tailscale);
+            Label(body, tailscale
+                ? "Ev dışındayken kullan. Bu cihazda Tailscale uygulamasını aç ve evdeki bilgisayarla aynı hesaba bağlan."
+                : "Telefonu ve bilgisayarı aynı güvenilir ağa bağla. Yerel HTTP bağlantısını yalnızca kontrollü demoda kullan.", 18, Muted);
+            Label(body, tailscale ? "Bilgisayarın Tailscale IP adresi" : "Bilgisayarın IP adresi", 17, Ink, true);
+            var host = Input(body, PlayerPrefs.GetString(Setting("host", tailscale)), tailscale ? "100.x.y.z" : "Yerel IPv4 adresi");
             Label(body, "Bağlantı noktası", 17, Ink, true);
-            var port = Input(body, PlayerPrefs.GetString("port", "8000"), "8000", InputField.ContentType.IntegerNumber);
+            var port = Input(body, PlayerPrefs.GetString(Setting("port", tailscale), "8000"), "8000", InputField.ContentType.IntegerNumber);
             Label(body, "Sunucu erişim kodu", 17, Ink, true);
-            var code = Input(body, SavedCode, "Yalnızca sunucu istiyorsa", InputField.ContentType.Password);
+            var code = Input(body, PlayerPrefs.GetString(Setting("code", tailscale)), tailscale ? "Zorunlu" : "Yalnızca sunucu istiyorsa", InputField.ContentType.Password);
             SetNote();
             Button(body, "Bağlantıyı Test Et", () =>
             {
-                if (!ValidateServer(host.text, port.text, out string url))
+                if (!ValidateServer(host.text, port.text, tailscale, out string url))
                 {
-                    Notify("Geçerli bir yerel IPv4 adresi ve 1–65535 arası bağlantı noktası gir.", true);
+                    Notify(tailscale
+                        ? "Geçerli bir Tailscale IPv4 adresi (100.64–100.127 aralığı) ve 1–65535 arası bağlantı noktası gir."
+                        : "Geçerli bir yerel IPv4 adresi ve 1–65535 arası bağlantı noktası gir.", true);
                     return;
                 }
-                PlayerPrefs.SetString("host", host.text.Trim());
-                PlayerPrefs.SetString("port", port.text.Trim());
-                PlayerPrefs.SetString("code", code.text.Trim());
+                if (tailscale && string.IsNullOrWhiteSpace(code.text))
+                {
+                    Notify("Tailscale bağlantısı için sunucu erişim kodunu gir.", true);
+                    return;
+                }
+                PlayerPrefs.SetInt("tailscale", tailscale ? 1 : 0);
+                PlayerPrefs.SetString(Setting("host", tailscale), host.text.Trim());
+                PlayerPrefs.SetString(Setting("port", tailscale), port.text.Trim());
+                PlayerPrefs.SetString(Setting("code", tailscale), code.text.Trim());
                 PlayerPrefs.Save();
                 StartCoroutine(CheckServer(url, SavedCode, note, true));
             });
@@ -256,7 +282,8 @@ namespace VirtualFit
         {
             Page("Nasıl Kullanılır?", Home);
             Label(body, "Sanal prova", 34, Ink, true);
-            Label(body, "Önce Ayarlar ekranında bilgisayarının yerel IP adresini gir ve bağlantıyı test et.");
+            Label(body, "Önce Ayarlar ekranında evde Yerel Ağ, dışarıda Tailscale seçeneğini kullan. Bilgisayarının IP adresini gir ve bağlantıyı test et.");
+            Label(body, "Sonucu beğenmezsen Ayarlar ekranından diğer yapay zekâ modelini seçip yeniden dene.");
             Label(body, "Kıyafet Dene ekranında boydan fotoğraf çek veya galerinden seç. Kıyafeti katalogdan, galeriden veya doğrudan görsel bağlantısıyla ekle.");
             Label(body, "Kategoriyi seçip provayı başlat. Sonuç ekranında kaydırıcıyla iki fotoğrafı karşılaştır. İstersen sonucu telefonuna kaydet.");
             Label(body, "Kıyafet görüntüsü görsel bir simülasyondur. Beden ölçümü yapılmaz.", 18, Muted);
@@ -288,6 +315,8 @@ namespace VirtualFit
         void DropResult()
         {
             if (result != null) Destroy(result);
+            if (comparison != null) Destroy(comparison);
+            comparison = null;
             result = null;
             resultBytes = null;
             browsingHistory = false;

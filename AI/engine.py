@@ -1,4 +1,4 @@
-"""Project integration for the unmodified FASHN VTON source tree."""
+"""Project integration for FASHN VTON v1.5."""
 
 import os
 import sys
@@ -6,12 +6,14 @@ from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 
+import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "weights"
 REQUIRED_WEIGHTS = ("model.safetensors", "dwpose/yolox_l.onnx", "dwpose/dw-ll_ucoco_384.onnx")
 MODEL_NAME = "FASHN VTON v1.5"
+SEEDS = (42, 1, 2)
 
 
 def missing_weights():
@@ -60,14 +62,12 @@ class Engine:
 
         class RadeonPipeline(TryOnPipeline):
             def _setup_tryon_model(self):
-                if self.device.type == "cpu" and os.getenv("VIRTUALFIT_CPU_BF16") == "1":
-                    self.inference_dtype = torch.bfloat16
-                if self.device.type == "cuda" and os.getenv("VIRTUALFIT_GPU_FP16") == "1":
-                    self.inference_dtype = torch.float16
+                precision = os.getenv("VIRTUALFIT_PRECISION", "official")
+                if precision != "official":
+                    if precision not in {"float16", "bfloat16", "float32"}:
+                        raise ValueError("Geçersiz model hassasiyeti.")
+                    self.inference_dtype = getattr(torch, precision)
                 super()._setup_tryon_model()
-                compact = "VIRTUALFIT_CPU_COMPACT" if self.device.type == "cpu" else "VIRTUALFIT_GPU_COMPACT"
-                if os.getenv(compact) == "1":
-                    self.tryon_model.input_shape = (432, 288)
 
             def _setup_pose_model(self):
                 self.pose_model = DWposeDetector(
@@ -82,9 +82,14 @@ class Engine:
             torch.set_num_threads(min(int(os.getenv("VIRTUALFIT_CPU_THREADS", "8")), os.cpu_count() or 1))
         else:
             torch.cuda.set_device(self.device)
-        self.steps = int(os.getenv("VIRTUALFIT_STEPS", "20"))
+            if os.getenv("TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL") != "1":
+                os.environ.setdefault("VIRTUALFIT_SDPA_QUERIES", "512")
+        self.steps = int(os.getenv("VIRTUALFIT_STEPS", "30"))
         if not 1 <= self.steps <= 50:
             raise ValueError("Örnekleme adımı 1 ile 50 arasında olmalıdır.")
+        self.retry_steps = int(os.getenv("VIRTUALFIT_RETRY_STEPS", "0"))
+        if self.retry_steps not in (0, 30, 50):
+            raise ValueError("Yeniden üretim adımı 0, 30 veya 50 olmalıdır.")
         start = perf_counter()
         self.pipeline = RadeonPipeline(weights_dir=str(WEIGHTS), device=str(self.device))
         self.load_seconds = perf_counter() - start
@@ -100,13 +105,96 @@ class Engine:
             "dtype": str(self.pipeline.inference_dtype),
             "steps": self.steps,
             "canvas_size": self.pipeline.tryon_model.input_shape[::-1],
+            "seed": SEEDS[0],
+            "guidance_scale": 1.5,
+            "segmentation_free": True,
+            "dress_masking": True,
+            "retry_steps": self.retry_steps,
         }
 
-    def generate(self, person: Image.Image, garment: Image.Image, category: str, photo_type: str):
+    def render(self, person: Image.Image, garment: Image.Image, category: str, photo_type: str, steps=None, *, seed=SEEDS[0], segmentation_free=True):
+        if self.device.type == "cuda":
+            self.torch.cuda.set_device(self.device)
         result = self.pipeline(
             person, garment, category=category, garment_photo_type=photo_type,
-            num_samples=1, num_timesteps=self.steps, seed=42,
+            num_samples=1, num_timesteps=self.steps if steps is None else steps, seed=seed,
+            guidance_scale=1.5, segmentation_free=segmentation_free,
         )
-        with BytesIO() as stream:
-            result.images[0].convert("RGB").save(stream, format="JPEG", quality=94)
-            return stream.getvalue()
+        return result.images[0].convert("RGB")
+
+    def generate(self, person: Image.Image, garment: Image.Image, category: str, photo_type: str):
+        return encode_jpeg(self.render(person, garment, category, photo_type))
+
+    def _parse_clothing(self, image):
+        resized = self.pipeline.pre_resize(image, allow_upsampling=False)
+        return self.pipeline.hp_model.predict(np.asarray(resized))
+
+    def generate_checked(self, person, garment, category, photo_type, pose, diagnostics=None):
+        from AI.diagnostics import save_images, save_record
+        from AI.pose_quality import SPOT_LIMIT, add_ankle_hint, color_spot, dress_output_issue, is_dress_without_pants, output_issue
+
+        masked_dress = category == "one-pieces" and is_dress_without_pants(self._parse_clothing(garment))
+        if masked_dress:
+            self.pipeline.logger.info("Dress reference detected. Masking the source outfit.")
+
+        garment_labels = self._parse_clothing(garment) if category == "tops" else None
+        # Repeating a seed reproduces its defects, so every retry starts from different noise.
+        attempts = [(self.steps, SEEDS[0])]
+        if self.retry_steps:
+            attempts += [(self.retry_steps, seed) for seed in SEEDS[1:]]
+        best = None
+        for steps, seed in attempts:
+            attempt = diagnostics / f"steps-{steps}-seed-{seed}" if diagnostics else None
+            started = perf_counter()
+            spot = 0.0
+            if attempt:
+                attempt.mkdir()
+                self.pipeline.trace_images = lambda images: save_images(attempt, images)
+            self.pipeline.refine_person = add_ankle_hint if masked_dress else None
+            try:
+                result = self.render(person, garment, category, photo_type, steps=steps, seed=seed, segmentation_free=not masked_dress)
+                failure = output_issue(person, result, pose)
+                if failure is None and masked_dress:
+                    failure = dress_output_issue(self._parse_clothing(result))
+                if failure is None and garment_labels is not None:
+                    spot = color_spot(person, garment, garment_labels, result, self._parse_clothing(result))
+                if attempt:
+                    result.save(attempt / "raw-result.png")
+            except FloatingPointError as error:
+                failure = str(error)
+            finally:
+                self.pipeline.refine_person = None
+                if attempt:
+                    self.pipeline.trace_images = None
+            if attempt:
+                save_record(attempt, "inference", {
+                    **self.info(), "steps": steps, "seed": seed, "num_samples": 1, "category": category,
+                    "garment_photo_type": photo_type, "segmentation_free": not masked_dress,
+                    "seconds": perf_counter() - started,
+                    "validation_error": failure, "color_spot": round(spot, 4),
+                })
+            if failure is None and (best is None or spot < best[0]):
+                best = spot, result, steps
+            if best and best[0] <= SPOT_LIMIT:
+                break
+            self.pipeline.logger.info("Attempt with seed %s was not clean: %s", seed, failure or f"color spot {spot:.1%}")
+        if best is None:
+            raise GenerationRejected(failure)
+        # A remaining color spot is only a suspicion. The person check above already passed.
+        _, result, steps = best
+        output = encode_jpeg(result)
+        comparison = encode_jpeg(person.resize(result.size, Image.Resampling.LANCZOS))
+        if diagnostics:
+            (diagnostics / "result.jpg").write_bytes(output)
+            (diagnostics / "comparison.jpg").write_bytes(comparison)
+        return output, comparison, steps
+
+
+class GenerationRejected(ValueError):
+    pass
+
+
+def encode_jpeg(image):
+    with BytesIO() as stream:
+        image.convert("RGB").save(stream, format="JPEG", quality=96, subsampling=0)
+        return stream.getvalue()

@@ -199,6 +199,8 @@ class TryOnPipeline:
 
             images = images + dt * v_guided
 
+        if not torch.isfinite(images).all().item():
+            raise FloatingPointError("FASHN sampling produced non-finite pixels")
         images = images.to(dtype=torch.float).clamp_(-1.0, 1.0)
         return [tensor_to_pil(img, unnormalize=True) for img in images]
 
@@ -280,6 +282,9 @@ class TryOnPipeline:
             disable_masking=segmentation_free,
             logger=self.logger,
         )
+        refine = getattr(self, "refine_person", None)
+        if refine is not None:
+            ca_image = refine(ca_image, person_image_np, person_seg_pred)
 
         garment_image_processed = create_garment_image(
             img_np=garment_image_np,
@@ -293,6 +298,16 @@ class TryOnPipeline:
         garment_image_processed = self.resize_pad_fn(garment_image_processed)
         person_pose_img = self.resize_pad_fn(person_pose_img, interpolation=cv2.INTER_NEAREST_EXACT)
         garment_pose_img = self.resize_pad_fn(garment_pose_img, interpolation=cv2.INTER_NEAREST_EXACT)
+
+        trace = getattr(self, "trace_images", None)
+        if trace is not None:
+            trace({
+                "fashn-person": person_image_np, "fashn-garment": garment_image_np,
+                "person-padded": ca_image, "garment-padded": garment_image_processed,
+                "person-dwpose": person_pose_img, "garment-dwpose": garment_pose_img,
+                "person-parser": person_seg_pred.astype(np.uint8),
+                "garment-parser": garment_seg_pred.astype(np.uint8),
+            })
 
         # Prepare tensors
         def prepare_tensor(img: np.ndarray) -> torch.Tensor:

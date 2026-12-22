@@ -12,6 +12,7 @@
 !/Builds/README.md
 *.safetensors
 *.onnx
+*.task
 *.apk
 *.aab
 *.keystore
@@ -36,3 +37,4 @@ __pycache__/
 /MobileApp/.utmp/
 /Documentation/SYSTEM_CHECK_LATEST.md
 !/MobileApp/Assets/**/*.meta
+/MobileApp/Assets/StreamingAssets/*.task.meta

@@ -50,6 +50,9 @@ def test_file_validation_and_limits():
         assert post(client, person=("a.png", photo(), "image/png")).status_code == 415
         assert client.post("/try-on", content=b"", headers={"Content-Length": str(MAX_BODY + 1)}).status_code == 413
         assert client.post("/try-on", content=b"", headers={"Content-Length": "-1"}).status_code == 400
+        invalid_pose = post(client)
+        assert invalid_pose.status_code == 422
+        assert "çözünürlüklü" in invalid_pose.json()["detail"]
 
 
 def test_access_code(monkeypatch):
@@ -69,7 +72,7 @@ def test_queue_saturation_cancellation_and_model_error(monkeypatch):
         raise MemoryError("Test denetiminde bellek hatası")
 
     monkeypatch.setattr(jobs, "missing_weights", lambda: [])
-    monkeypatch.setattr(main, "missing_weights", lambda: [])
+    monkeypatch.setattr(main, "prepare_job", lambda person, garment: (person, garment, None))
     monkeypatch.setattr(jobs, "Engine", unavailable_engine)
     with TestClient(app) as client:
         try:
@@ -87,3 +90,23 @@ def test_queue_saturation_cancellation_and_model_error(monkeypatch):
         assert wait_for(client, third, "failed")
         assert client.get(f"/jobs/{first}").json()["status"] == "cancelled"
         assert client.get("/health").json()["model_status"] == "error"
+
+
+def test_invalid_generation_never_has_result_or_comparison(monkeypatch):
+    class RejectingEngine:
+        def info(self):
+            return {}
+
+        def generate_checked(self, *_args):
+            raise jobs.GenerationRejected("Test sonucu vücut kontrolünden geçmedi")
+
+    monkeypatch.setattr(jobs, "missing_weights", lambda: [])
+    monkeypatch.setattr(main, "prepare_job", lambda person, garment: (person, garment, None))
+    monkeypatch.setattr(jobs, "Engine", RejectingEngine)
+    with TestClient(app) as client:
+        created = post(client)
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+        assert "Geçerli bir kıyafet" in wait_for(client, job_id, "failed")["message"]
+        assert client.get(f"/results/{job_id}").status_code == 409
+        assert client.get(f"/results/{job_id}/comparison").status_code == 409

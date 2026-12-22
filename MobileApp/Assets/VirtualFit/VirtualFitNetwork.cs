@@ -18,11 +18,21 @@ namespace VirtualFit
         bool cancelRequested;
         UnityWebRequest activeRequest;
 
-        string SavedCode => PlayerPrefs.GetString("code");
+        const int StatusRetries = 5;
 
-        bool TryServer(out string url) => ValidateServer(PlayerPrefs.GetString("host"), PlayerPrefs.GetString("port", "8000"), out url);
+        // Each mode keeps its own address and code, so switching never sends one server's code to the other.
+        static bool TailscaleMode => PlayerPrefs.GetInt("tailscale") == 1;
+        static string Setting(string name, bool tailscale) => tailscale ? "tailscale-" + name : name;
+        static string SavedCode => PlayerPrefs.GetString(Setting("code", TailscaleMode));
 
-        static bool ValidateServer(string host, string port, out string url)
+        // FASHN stays the default until the user picks FLUX.
+        static string Model => PlayerPrefs.GetString("model") == "flux" ? "flux" : "fashn";
+
+        static bool TryServer(out string url) => ValidateServer(
+            PlayerPrefs.GetString(Setting("host", TailscaleMode)),
+            PlayerPrefs.GetString(Setting("port", TailscaleMode), "8000"), TailscaleMode, out url);
+
+        static bool ValidateServer(string host, string port, bool tailscale, out string url)
         {
             url = null;
             if (!IPAddress.TryParse(host.Trim(), out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
@@ -30,7 +40,8 @@ namespace VirtualFit
             byte[] bytes = ip.GetAddressBytes();
             bool local = bytes[0] == 10 || bytes[0] == 127 || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
                 (bytes[0] == 192 && bytes[1] == 168) || (bytes[0] == 169 && bytes[1] == 254);
-            if (!local) return false;
+            bool tailnet = bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
+            if (tailscale ? !tailnet : !local) return false;
             url = "http://" + ip + ":" + value;
             return true;
         }
@@ -38,14 +49,15 @@ namespace VirtualFit
         static void Configure(UnityWebRequest request, string code, int timeout)
         {
             request.redirectLimit = 0;
-            request.timeout = timeout;
+            // Mobile data and the first Tailscale handshake are slower than home Wi-Fi.
+            request.timeout = TailscaleMode ? timeout * 3 : timeout;
             if (!string.IsNullOrWhiteSpace(code)) request.SetRequestHeader("Authorization", "Bearer " + code);
         }
 
         IEnumerator CheckServer(string address, string code, Text label, bool includeModel)
         {
             if (label != null) label.text = "Bağlantı kontrol ediliyor…";
-            using var request = UnityWebRequest.Get(address + (includeModel ? "/system-info" : "/health"));
+            using var request = UnityWebRequest.Get(address + (includeModel ? "/system-info?model=" + Model : "/health"));
             Configure(request, code, 5);
             yield return request.SendWebRequest();
             if (label == null || !label.gameObject.activeInHierarchy) yield break;
@@ -71,7 +83,7 @@ namespace VirtualFit
                 "error" => "Model yükleme hatası",
                 _ => "Model ilk denemede yüklenecek"
             };
-            label.text = includeModel ? $"Sunucuya bağlandı\n{info.model} · {info.device}\n{state}" : "Yerel sunucuya bağlandı";
+            label.text = includeModel ? $"Sunucuya bağlandı\n{info.model} · {info.device}\n{state}" : "Sunucuya bağlandı";
         }
 
         static T Json<T>(string body) where T : class
@@ -85,7 +97,9 @@ namespace VirtualFit
             var error = Json<ApiError>(request.downloadHandler?.text ?? "");
             if (!string.IsNullOrWhiteSpace(error?.detail)) return error.detail;
             return request.responseCode == 0
-                ? "Sunucuya ulaşılamadı. Yerel ağı, IP adresini ve sunucunun açık olduğunu kontrol et."
+                ? TailscaleMode
+                    ? "Sunucuya ulaşılamadı. Telefonda Tailscale bağlantısının, evdeki bilgisayarın ve sunucunun açık olduğunu kontrol et."
+                    : "Sunucuya ulaşılamadı. Yerel ağı, IP adresini ve sunucunun açık olduğunu kontrol et."
                 : "Sunucu işlemi tamamlayamadı. Biraz sonra yeniden dene.";
         }
 
@@ -94,7 +108,7 @@ namespace VirtualFit
             if (busy || personBytes == null || garmentBytes == null || category < 0) return;
             if (!TryServer(out string address))
             {
-                Notify("Önce Ayarlar ekranında yerel sunucu adresini kaydet.", true);
+                Notify("Önce Ayarlar ekranında sunucu adresini kaydet.", true);
                 Button(body, "Ayarları Aç", () => Settings(GarmentPage), 46, false);
                 return;
             }
@@ -109,13 +123,20 @@ namespace VirtualFit
         IEnumerator TryOn(string address, string code)
         {
             float start = Time.realtimeSinceStartup;
-            string modelCategory = category < 5 ? "tops" : category < 7 ? "bottoms" : "one-pieces";
+            string modelCategory = category switch
+            {
+                5 or 6 or 8 => "bottoms",
+                7 or 9 => "one-pieces",
+                _ => "tops"
+            };
             var form = new List<IMultipartFormSection>
             {
                 new MultipartFormFileSection("person", personBytes, "kisi.jpg", "image/jpeg"),
                 new MultipartFormFileSection("garment", garmentBytes, "kiyafet.jpg", "image/jpeg"),
                 new MultipartFormDataSection("category", modelCategory),
-                new MultipartFormDataSection("photo_type", garmentOnModel ? "model" : "flat-lay")
+                new MultipartFormDataSection("photo_type", garmentOnModel ? "model" : "flat-lay"),
+                new MultipartFormDataSection("model", Model),
+                new MultipartFormDataSection("garment_type", GarmentTypes[category])
             };
             using (var request = UnityWebRequest.Post(address + "/try-on", form))
             {
@@ -132,6 +153,7 @@ namespace VirtualFit
 
             string message = "Sırada bekliyor";
             string error = null;
+            int failures = 0;
             while (!cancelRequested)
             {
                 JobInfo job = null;
@@ -141,8 +163,21 @@ namespace VirtualFit
                     yield return Track(status, start, message);
                     if (status.result == UnityWebRequest.Result.Success) job = Json<JobInfo>(status.downloadHandler.text);
                     else error = ReadError(status);
+                    if (job == null && !cancelRequested && TailscaleMode && status.responseCode == 0 && ++failures <= StatusRetries)
+                    {
+                        // The job keeps running at home while the phone changes networks.
+                        error = null;
+                        float retry = Time.realtimeSinceStartup + 3;
+                        while (!cancelRequested && Time.realtimeSinceStartup < retry)
+                        {
+                            ProcessingStatus(start, "Bağlantı yeniden kuruluyor");
+                            yield return null;
+                        }
+                        continue;
+                    }
                 }
                 if (cancelRequested) break;
+                if (job != null) failures = 0;
                 if (job == null) { error ??= "İşlem durumu okunamadı."; break; }
                 if (job.status == "completed")
                 {
@@ -155,7 +190,16 @@ namespace VirtualFit
                         resultBytes = image.downloadHandler.data;
                         result = Decode(resultBytes);
                     }
-                    if (result == null) error = "Sonuç görseli indirilemedi.";
+                    if (result == null)
+                    {
+                        error = "Sonuç görseli indirilemedi.";
+                        break;
+                    }
+                    using var original = UnityWebRequest.Get(address + "/results/" + activeJob + "/comparison");
+                    Configure(original, code, 25);
+                    yield return Track(original, start, "Karşılaştırma görseli alınıyor");
+                    if (!cancelRequested && original.result == UnityWebRequest.Result.Success)
+                        comparison = Decode(original.downloadHandler.data);
                     break;
                 }
                 if (job.status == "failed" || job.status == "cancelled") { error = job.message; break; }

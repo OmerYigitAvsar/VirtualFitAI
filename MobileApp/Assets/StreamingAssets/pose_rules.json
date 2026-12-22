@@ -1,0 +1,19 @@
+{
+  "visibility": 0.52,
+  "frame_margin": 0.018,
+  "live_min_height": 0.72,
+  "live_max_height": 0.92,
+  "photo_min_height": 0.40,
+  "max_center_offset": 0.17,
+  "max_lean": 0.19,
+  "min_shoulder_ratio": 0.42,
+  "max_shoulder_yaw": 0.72,
+  "min_light": 40.0,
+  "max_light": 242.0,
+  "min_sharpness": 14.0,
+  "max_motion": 0.032,
+  "stable_ms": 2000,
+  "countdown_ms": 3000,
+  "frame_expiry_ms": 900,
+  "min_photo_edge": 360
+}

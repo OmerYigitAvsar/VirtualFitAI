@@ -11,13 +11,22 @@ namespace VirtualFit
         {
             if (photoPending) return;
             choosingPerson = isPerson;
+            takingPersonPhoto = isPerson && camera;
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
                 using var activity = AndroidActivity();
-                using var native = new AndroidJavaClass("com.virtualfitai.media.PhotoActivity");
                 photoPending = true;
-                native.CallStatic("open", activity, gameObject.name, camera);
+                if (takingPersonPhoto)
+                {
+                    using var native = new AndroidJavaClass("com.virtualfitai.media.SmartCameraActivity");
+                    native.CallStatic("open", activity, gameObject.name);
+                }
+                else
+                {
+                    using var native = new AndroidJavaClass("com.virtualfitai.media.PhotoActivity");
+                    native.CallStatic("open", activity, gameObject.name, isPerson);
+                }
             }
             catch (AndroidJavaException)
             {
@@ -68,8 +77,14 @@ namespace VirtualFit
             {
                 if (new FileInfo(path).Length <= 10 * 1024 * 1024 && SetPhoto(File.ReadAllBytes(path), isPerson))
                 {
-                    if (isPerson) PersonPage();
-                    else GarmentPage();
+                    if (!isPerson) GarmentPage();
+                    else if (takingPersonPhoto && garmentBytes != null && category >= 0)
+                    {
+                        GarmentPage();
+                        BeginTryOn();
+                    }
+                    else if (takingPersonPhoto) GarmentPage();
+                    else PersonPage();
                     return true;
                 }
             }
@@ -106,7 +121,8 @@ namespace VirtualFit
             if (image == null) return false;
             var source = isPerson ? person : garment;
             if (source != null) Destroy(source);
-            byte[] jpeg = image.EncodeToJPG(94);
+            byte[] jpeg = bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff
+                ? bytes : image.EncodeToJPG(96);
             if (isPerson) { person = image; personBytes = jpeg; }
             else { garment = image; garmentBytes = jpeg; garmentOnModel = false; }
             return true;

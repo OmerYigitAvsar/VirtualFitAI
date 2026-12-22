@@ -6,6 +6,7 @@ https://github.com/black-forest-labs/flux
 """
 
 import math
+import os
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -19,6 +20,13 @@ from .utils import cast_tuple, compact, exists, unpack_images
 # Use PyTorch's native scaled dot product attention (SDPA)
 def _attn_processor(q: Tensor, k: Tensor, v: Tensor) -> Tensor:
     """Scaled dot product attention using PyTorch native implementation."""
+    chunk = int(os.getenv("VIRTUALFIT_SDPA_QUERIES", "0"))
+    if q.is_cuda and chunk > 0 and q.size(-2) > chunk:
+        # Each query attends to the entire key/value sequence. Only the working set changes.
+        return torch.cat([
+            torch.nn.functional.scaled_dot_product_attention(part, k, v)
+            for part in q.split(chunk, dim=-2)
+        ], dim=-2)
     return torch.nn.functional.scaled_dot_product_attention(q, k, v)
 
 

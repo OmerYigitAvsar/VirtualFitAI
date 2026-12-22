@@ -24,18 +24,26 @@ public final class MediaFiles {
         normalize(ImageDecoder.createSource(source), target);
     }
 
+    static Bitmap decode(File source) throws IOException {
+        return decode(ImageDecoder.createSource(source));
+    }
+
     static void normalize(Context context, Uri source, File target) throws IOException {
         normalize(ImageDecoder.createSource(context.getContentResolver(), source), target);
     }
 
-    private static void normalize(ImageDecoder.Source source, File target) throws IOException {
-        Bitmap bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
+    private static Bitmap decode(ImageDecoder.Source source) throws IOException {
+        return ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
             int width = info.getSize().getWidth();
             int height = info.getSize().getHeight();
             double scale = Math.min(1., 1536. / Math.max(width, height));
             decoder.setTargetSize(Math.max(1, (int)(width * scale)), Math.max(1, (int)(height * scale)));
             decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
         });
+    }
+
+    private static void normalize(ImageDecoder.Source source, File target) throws IOException {
+        Bitmap bitmap = decode(source);
         if (bitmap.hasAlpha()) {
             Bitmap flattened = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(flattened);
@@ -47,7 +55,7 @@ public final class MediaFiles {
         File staged = File.createTempFile("normalized-", ".jpg", target.getParentFile());
         try {
             try (FileOutputStream stream = new FileOutputStream(staged)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw new IOException("JPEG encoding failed");
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 96, stream)) throw new IOException("JPEG encoding failed");
             }
             if (!staged.renameTo(target)) throw new IOException("Could not store image");
         } finally {

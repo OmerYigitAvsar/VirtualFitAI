@@ -2,7 +2,8 @@
 safetensors>=0.3,<1
 huggingface-hub>=0.20,<2
 numpy>=1.26,<3
-opencv-python>=4.5,<5
+opencv-contrib-python>=4.12,<5
+mediapipe==0.10.35
 tqdm>=4.65,<5
 einops>=0.6,<1
 onnxruntime>=1.20,<2

@@ -15,3 +15,4 @@ Invoke-VirtualFitPython -m pip install --cache-dir .tools/pip-cache --index-url 
 Invoke-VirtualFitPython -m pip check
 Invoke-VirtualFitPython -m Scripts.test_gpu
 Invoke-VirtualFitPython -m AI.download_models
+& "$PSScriptRoot/setup_pose.ps1"

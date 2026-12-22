@@ -33,11 +33,11 @@ namespace VirtualFit.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             PlayerSettings.companyName = "VirtualFit";
             PlayerSettings.productName = "VirtualFit AI";
-            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.bundleVersion = "1.3.0";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
             PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)36;
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.bundleVersionCode = 4;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.forceInternetPermission = true;
             PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
@@ -55,7 +55,8 @@ namespace VirtualFit.Editor
         public static void BuildAndroid()
         {
             Prepare();
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Builds/VirtualFitAI.apk"));
+            string output = Environment.GetEnvironmentVariable("VIRTUALFIT_ANDROID_OUTPUT") ??
+                Path.GetFullPath(Path.Combine(Application.dataPath, "../../Builds/VirtualFitAI.apk"));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
@@ -80,6 +81,12 @@ namespace VirtualFit.Editor
             var manifest = XDocument.Load(manifestPath);
             var additions = XDocument.Load("Assets/VirtualFit/Editor/ManifestAdditions.xml");
             XNamespace android = "http://schemas.android.com/apk/res/android";
+            foreach (var element in additions.Root.Elements().Where(element => element.Name != "application"))
+            {
+                string name = (string)element.Attribute(android + "name");
+                if (!manifest.Root.Elements(element.Name).Any(candidate => (string)candidate.Attribute(android + "name") == name))
+                    manifest.Root.AddFirst(new XElement(element));
+            }
             var app = manifest.Root.Element("application");
             var extra = additions.Root.Element("application");
             foreach (var attribute in extra.Attributes()) app.SetAttributeValue(attribute.Name, attribute.Value);
@@ -90,6 +97,24 @@ namespace VirtualFit.Editor
                 app.Add(new XElement(element));
             }
             manifest.Save(manifestPath);
+            string gradlePath = Path.Combine(path, "build.gradle");
+            if (!File.ReadAllText(gradlePath).Contains("com.google.mediapipe:tasks-vision"))
+                File.AppendAllText(gradlePath, @"
+dependencies {
+    implementation 'androidx.activity:activity:1.12.2'
+    implementation 'androidx.camera:camera-camera2:1.5.3'
+    implementation 'androidx.camera:camera-lifecycle:1.5.3'
+    implementation 'androidx.camera:camera-view:1.5.3'
+    implementation 'com.google.mediapipe:tasks-vision:1.3.0'
+}
+");
+            string propertiesPath = Path.Combine(Directory.GetParent(path).FullName, "gradle.properties");
+            if (File.Exists(propertiesPath))
+            {
+                var lines = File.ReadAllLines(propertiesPath).Where(line => !line.TrimStart().StartsWith("android.useAndroidX=")).ToList();
+                lines.Add("android.useAndroidX=true");
+                File.WriteAllLines(propertiesPath, lines);
+            }
         }
     }
 
