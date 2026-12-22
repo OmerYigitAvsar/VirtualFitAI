@@ -5,6 +5,8 @@
 | FASHN VTON v1.5 kaynak kodu ve model | Apache 2.0. [Kaynak lisansı](https://github.com/fashn-AI/fashn-vton-1.5/blob/main/LICENSE) · [Model kartı](https://huggingface.co/fashn-ai/fashn-vton-1.5) |
 | FASHN Human Parser | Model, NVIDIA SegFormer kaynak kodu lisans koşullarını devralır. [FASHN lisans bilgisi](https://github.com/fashn-AI/fashn-human-parser#license) |
 | DWPose | Apache 2.0 uyarlaması. [DWPose kaynak kodu](https://github.com/IDEA-Research/DWPose) · [Yardımcı ağırlıklar](https://huggingface.co/fashn-ai/DWPose) |
+| FLUX.2 klein 4B (isteğe bağlı) | Apache 2.0. Depoda ağırlık yok. [Model kartı](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) |
+| MediaPipe, CameraX | Apache 2.0. [MediaPipe](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) · [AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt) |
 | PyTorch, torchvision | BSD tarzı lisanslar ve dağıtıma göre üçüncü taraf bildirimleri. [PyTorch](https://github.com/pytorch/pytorch/blob/main/LICENSE) · [torchvision](https://github.com/pytorch/vision/blob/main/LICENSE) |
 | ONNX Runtime | MIT. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
 | FastAPI, Pydantic | MIT. [FastAPI](https://github.com/fastapi/fastapi/blob/master/LICENSE) · [Pydantic](https://github.com/pydantic/pydantic/blob/main/LICENSE) |
@@ -13,8 +15,11 @@
 | Python | PSF lisansı ve üçüncü taraf bildirimleri. [Python](https://docs.python.org/3/license.html) |
 | Unity Editor ve Android SDK | Kendi ürün ve SDK lisansları geçerlidir. Ücretsiz uygunluk koşullarına göre Unity Personal kullanılabilir. [Unity koşulları](https://unity.com/legal/terms-of-service) · [Android SDK](https://developer.android.com/studio/terms) |
 
+`AI/fashn-vton-1.5` altındaki FASHN kaynağında `pipeline.py` ve `tryon_mmdit.py` bu proje için değiştirildi. Özgün lisans aynı klasörde duruyor.
+
 ## Görseller
 
+- `Documentation/images` uygulamanın ekran görüntüleridir. Görünen kişi yapay zekâ ile üretildi.
 - `AI/fashn-vton-1.5/examples/data` FASHN'ın yayımladığı resmi test çiftidir. Bu görseller model testi içindir ve mobil kataloğa eklenmez. [Resmi örnekler](https://github.com/fashn-AI/fashn-vton-1.5/tree/main/examples/data)
 - Mobil katalogdaki ürün fotoğrafları bu proje için yerleşik ImageGen aracıyla üretildi. Gerçek mağaza ürünleri veya kullanıcı fotoğrafları kullanılmadı. Görsellerin konumu `MobileApp/Assets/Resources/Catalog`.
 - Üretim istemi, krem stüdyo zemini üzerinde önden serilmiş markasız kıyafetlerin 3 × 3 fotoğraf kataloğuydu. Sıralama lavanta tişört, ekru Oxford, mürdüm kazak, lavanta sweatshirt, siyah ceket, indigo kot, kum rengi etek, mürdüm elbise ve ekru triko. Katalog hücreleri ayrı JPEG dosyalarına ayrıldı.
